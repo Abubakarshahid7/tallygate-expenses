@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tallygate · Expense reviews</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:32px 5%;max-width:1180px;background:#f6f5ee;color:#173f36;font:16px/1.5 system-ui}header,article,section{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}header{font-size:22px;font-weight:800}small,label{font-size:13px;font-weight:600;color:#546b63}h1{font:clamp(36px,6vw,64px) Georgia;margin:38px 0 24px;letter-spacing:-.04em}section{background:#103e36;color:#fff;border-radius:22px;padding:30px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}section strong{display:block;font-size:26px;color:#dcff93}button,input,select,textarea{font:inherit;padding:11px 16px;border-radius:10px;border:1px solid #ccd5ce;background:white;color:inherit}button{cursor:pointer;background:#174c41;color:white;font-weight:600;border:0}button:hover{background:#286d5d}header button{background:#d4f486;color:#13362d}header button:hover{background:#c4e775}article{padding:20px;background:white;border-radius:14px;margin:10px 0;overflow-wrap:anywhere}article div:first-child{flex:1;min-width:145px}article b,small{display:block}article span{font-size:13px;padding:6px 12px;border-radius:20px;background:#fff1d4;color:#854700}.Approved{color:#155742;background:#dbf6e8}.Declined{color:#932f28;background:#ffe4df}dialog{width:min(420px,94vw);border:none;border-radius:18px;color:inherit;padding:26px}dialog::backdrop{background:#102c2880}label,input,textarea,dialog select{display:block;width:100%;margin:10px 0}nav{display:flex;align-items:center;justify-content:space-between;margin-top:25px}#error{color:#9b2d20}button+button{background:#edf1ee;color:#183630}
+</style>
+<header>◩ Tallygate<button id="add">+ New claim</button></header>
+<main><h1>Expense reviews</h1><section id="totals"></section>
+<nav><h2>Claims</h2><select id="filter" aria-label="Filter claims"><option>All</option><option>Pending</option><option>Approved</option><option>Declined</option></select></nav>
+<div id="error" role="alert"></div><div id="list"></div></main>
+<dialog><form><h2 id="title"></h2>
+<fieldset style="border:none;padding:0;margin:0" id="entry">
+<label>Team<input name="team" maxlength="32" required></label>
+<label>Business purpose<input name="purpose" maxlength="100" required></label>
+<label>Whole rupees (PKR)<input type="number" min="1" max="10000000" name="amount" required></label></fieldset>
+<fieldset style="border:none;padding:0;margin:0" id="review"><label>Decision<select name="status"><option>Approved</option><option>Declined</option></select></label>
+<label>Reason<textarea name="note" maxlength="200" required></textarea></label></fieldset>
+<p role="alert"></p><button id="save">Save</button> <button type="button" id="cancel">Cancel</button></form></dialog>
+<script>
+const $=s=>document.querySelector(s), form=$('form'), modal=$('dialog')
+let rows=[], selected
+const money=n=>'PKR '+n.toLocaleString('en-US')
+function el(tag,text){const node=document.createElement(tag);node.textContent=text;return node}
+function show(row){
+  form.reset();selected=row;$('p').textContent=''
+  $('#entry').hidden=$('#entry').disabled=!!row
+  $('#review').hidden=$('#review').disabled=!row
+  $('#title').textContent=row?'Review #'+row.id+' · '+money(row.amount):'New expense claim'
+  modal.showModal()
+}
+$('#cancel').onclick=()=>modal.close()
+$('#add').onclick=()=>show(null)
+function render(){
+  $('#totals').replaceChildren()
+  for(const status of ['Pending','Approved','Declined']){
+    const group=rows.filter(r=>r.status===status)
+    const box=el('div',status+' · '+group.length)
+    box.append(el('strong',money(group.reduce((n,r)=>n+r.amount,0))))
+    $('#totals').append(box)
+  }
+  const list=$('#list');list.replaceChildren()
+  for(const r of rows){
+    if(!['All',r.status].includes($('#filter').value))continue
+    const card=el('article',''), info=el('div',''), badge=el('span',r.status)
+    badge.className=r.status
+    info.append(el('small','#'+r.id+' / '+r.team+' · '+r.submitted+' UTC'),el('b',r.purpose))
+    if(r.note)info.append(el('small','Review · '+r.note+' · '+r.decided+' UTC'))
+    card.append(info,el('b',money(r.amount)),badge)
+    if(r.status==='Pending'){const btn=el('button','Review');btn.onclick=()=>show(r);card.append(btn)}
+    list.append(card)
+  }
+  if(!list.children.length)list.textContent='No claims match this filter.'
+}
+async function load(){
+  try{const res=await fetch('/claims');if(!res.ok)throw Error();rows=await res.json();render();$('#error').textContent=''}
+  catch{$('#error').textContent='Unable to load claims. Refresh to retry.'}
+}
+$('#filter').onchange=render
+form.onsubmit=async e=>{
+  e.preventDefault();$('#save').disabled=true
+  try{
+    const data=Object.fromEntries(new FormData(form))
+    if(selected)data.id=selected.id;else data.amount=Number(data.amount)
+    const response=await fetch('/claims',{method:selected?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+    if(!response.ok)throw Error(await response.json())
+    modal.close();$('#filter').value='All';await load()
+  }catch(err){$('p').textContent=err.message}finally{$('#save').disabled=false}
+}
+load()
+</script></html>
